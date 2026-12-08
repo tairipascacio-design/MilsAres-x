@@ -1,0 +1,131 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private authenticated user root record isolating each Google OAuth user's workspace and owning subcollections.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email address.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name from Google profile.",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user account document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user account document was last updated."
+        }
+      },
+      "required": ["ownerId", "email", "createdAt", "updatedAt"]
+    },
+    "UserVault": {
+      "title": "UserVault",
+      "description": "Isolated Web3 vault configuration storing a single user's master address, delegated L1 Agent Wallet credentials, and protocol preference.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the vault owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "masterAddress": {
+          "type": "string",
+          "description": "Master Ethereum/Arbitrum/Hyperliquid EVM address (0x... or empty when unlinked).",
+          "minLength": 0,
+          "maxLength": 64,
+          "pattern": "^(|0x[a-fA-F0-9]{40})$"
+        },
+        "agentAddress": {
+          "type": "string",
+          "description": "Delegated Hyperliquid L1 Agent Wallet EVM address (0x... or empty when revoked).",
+          "minLength": 0,
+          "maxLength": 64,
+          "pattern": "^(|0x[a-fA-F0-9]{40})$"
+        },
+        "agentPrivateKey": {
+          "type": "string",
+          "description": "Delegated trading-only Hyperliquid L1 Agent Private Key (0x...64 hex chars or empty when revoked).",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^(|0x[a-fA-F0-9]{64})$"
+        },
+        "agentAuthorized": {
+          "type": "boolean",
+          "description": "Whether an Agent Wallet is authorized in the user's vault."
+        },
+        "agentOnChainApproved": {
+          "type": "boolean",
+          "description": "Whether the Agent Wallet has been verified on-chain on Hyperliquid L1."
+        },
+        "spendingLimitUsdc": {
+          "type": "number",
+          "description": "Configured USDC spending limit for delegated agent signing."
+        },
+        "expiresInHours": {
+          "type": "number",
+          "description": "Configured validity duration in hours for delegated agent key."
+        },
+        "selectedProtocol": {
+          "type": "string",
+          "description": "Active futures execution protocol.",
+          "enum": ["HYPERLIQUID", "GMX_V2", "DYDX"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the vault document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the vault document was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "masterAddress",
+        "agentAddress",
+        "agentPrivateKey",
+        "agentAuthorized",
+        "agentOnChainApproved",
+        "spendingLimitUsdc",
+        "expiresInHours",
+        "selectedProtocol",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/usuarios/{uid}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account root document keyed strictly by Google OAuth Firebase UID."
+    },
+    "/usuarios/{uid}/boveda/{bovedaId}": {
+      "schema": { "$ref": "#/entities/UserVault" },
+      "description": "User-isolated Web3 vault storage containing master wallet address and Hyperliquid L1 delegated Agent Wallet config."
+    }
+  }
+}

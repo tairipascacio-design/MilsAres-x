@@ -1,0 +1,178 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+    }
+
+    // Blueprint Validator: UserAccount
+    function isValidUserAccount(data, uid) {
+      return data.keys().hasAll(['ownerId', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == uid
+        && data.ownerId == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Blueprint Validator: UserVault
+    function isValidUserVault(data, uid) {
+      return data.keys().hasAll([
+          'ownerId',
+          'masterAddress',
+          'agentAddress',
+          'agentPrivateKey',
+          'agentAuthorized',
+          'agentOnChainApproved',
+          'spendingLimitUsdc',
+          'expiresInHours',
+          'selectedProtocol',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'masterAddress',
+          'agentAddress',
+          'agentPrivateKey',
+          'agentAuthorized',
+          'agentOnChainApproved',
+          'spendingLimitUsdc',
+          'expiresInHours',
+          'selectedProtocol',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == uid
+        && data.ownerId == request.auth.uid
+        && data.masterAddress is string
+        && data.masterAddress.size() <= 64
+        && data.masterAddress.matches('^(|0x[a-fA-F0-9]{40})$')
+        && data.agentAddress is string
+        && data.agentAddress.size() <= 64
+        && data.agentAddress.matches('^(|0x[a-fA-F0-9]{40})$')
+        && data.agentPrivateKey is string
+        && data.agentPrivateKey.size() <= 128
+        && data.agentPrivateKey.matches('^(|0x[a-fA-F0-9]{64})$')
+        && data.agentAuthorized is bool
+        && data.agentOnChainApproved is bool
+        && data.spendingLimitUsdc is number
+        && data.spendingLimitUsdc >= 0
+        && data.spendingLimitUsdc <= 10000000
+        && data.expiresInHours is number
+        && data.expiresInHours >= 0
+        && data.expiresInHours <= 8760
+        && data.selectedProtocol is string
+        && data.selectedProtocol.size() <= 32
+        && data.selectedProtocol in ['HYPERLIQUID', 'GMX_V2', 'DYDX']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Private User Root Profile (PII Strictly Restricted to Owner)
+    match /usuarios/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create: if isVerifiedEmail()
+        && isOwner(uid)
+        && isValidUserAccount(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isOwner(uid)
+        && isValidUserAccount(incoming(), uid)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt']);
+      allow delete: if isOwner(uid);
+
+      // Isolated Web3 Vault Subcollection
+      match /boveda/{bovedaId} {
+        allow get: if isOwner(uid)
+          && isValidId(bovedaId)
+          && exists(/databases/$(database)/documents/usuarios/$(uid))
+          && get(/databases/$(database)/documents/usuarios/$(uid)).data.ownerId == request.auth.uid;
+        allow list: if false;
+        allow create: if isVerifiedEmail()
+          && isOwner(uid)
+          && isValidId(bovedaId)
+          && isValidUserVault(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/usuarios/$(uid))
+          && get(/databases/$(database)/documents/usuarios/$(uid)).data.ownerId == request.auth.uid;
+        allow update: if isVerifiedEmail()
+          && isOwner(uid)
+          && isValidId(bovedaId)
+          && isValidUserVault(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/usuarios/$(uid))
+          && get(/databases/$(database)/documents/usuarios/$(uid)).data.ownerId == request.auth.uid
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['masterAddress', 'selectedProtocol', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'agentAddress',
+              'agentPrivateKey',
+              'agentAuthorized',
+              'agentOnChainApproved',
+              'spendingLimitUsdc',
+              'expiresInHours',
+              'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'masterAddress',
+              'agentAddress',
+              'agentPrivateKey',
+              'agentAuthorized',
+              'agentOnChainApproved',
+              'spendingLimitUsdc',
+              'expiresInHours',
+              'selectedProtocol',
+              'updatedAt'
+            ])
+          );
+        allow delete: if isOwner(uid)
+          && isValidId(bovedaId)
+          && exists(/databases/$(database)/documents/usuarios/$(uid))
+          && get(/databases/$(database)/documents/usuarios/$(uid)).data.ownerId == request.auth.uid;
+      }
+    }
+  }
+}
